@@ -45,7 +45,7 @@ html,body{overflow-x:hidden}.fila>input{min-width:0;flex:1 1 auto;width:auto}
 <div id="velo" class="velo oculto"><div class="card" id="veloC"></div></div>
 
 <script src="qr.js?v=1"></script>
-<script src="render.js?v=1"></script>
+<script src="render.js?v=2"></script>
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbymxmjlvceY5IaQkz28MOsvxwk7TNmNXQ5cKL92t6aA1-eiSxvRmFMFy54w_70ALltTzg/exec';
 var PARAMS = (function(){ var q=new URLSearchParams(location.search); return { e:q.get('e')||'', k:q.get('k')||'' }; })();
@@ -100,7 +100,7 @@ function pintar(){
   $('hSub').textContent = 'Municipio ' + D.escuela.municipio + ' · Código ' + D.escuela.codigo;
   if (ESTADO.vista === 'persona' || ESTADO.vista === 'pago') return;
   var h = '<div class="card aviso"><b>IMPORTANTE:</b> los datos de cada carnet (nombres, cédula, cargo y foto) son <b>responsabilidad de quien los carga</b>. '+
-          'La coordinación no puede modificarlos. Revise bien cómo queda cada carnet antes de guardarlo: si se imprime con un error de carga, <b>la reimpresión tendrá costo</b>.</div>';
+          'La coordinación no puede modificarlos. Revise bien cómo queda cada carnet antes de guardarlo'+(esInst()?'.':': si se imprime con un error de carga, <b>la reimpresión tendrá costo</b>.')+'</div>';   // W (Virginia 03-12): en CDCE y Dirección de Educación no se habla de costo de reimpresión
   var corr = D.lotes.filter(function(l){return l.tipo==='CORRECCION' && l.estado==='ABIERTO';});
   corr.forEach(function(l){ h += tarjetaCorreccion(l); });
   h += '<div class="card"><h2>Carnets nuevos</h2><p class="muted">Cada pago abre los cupos exactos. Precio: <b>'+bs(D.precio)+' Bs por carnet</b>.'+reglaPrecio()+' ' +
@@ -141,7 +141,7 @@ function quitarHecho(i){
 function devolverHecho(i){ hechoAccion('devolverHecho', i, 'Guardando…'); }
 function corregirHecho(i){
   var c = HECHOS[i]; if (!c) return;
-  velo('<h2>Corregir carnet</h2><p>Se abrirá la corrección de <b>'+esc(c.nombre)+'</b> en «Correcciones pendientes». Allí corrige los datos y lo envía.</p><p class="muted">La foto se toma del carnet anterior; súbala de nuevo solo si la foto es el error. Si el carnet ya se imprimió, la reimpresión tiene costo.</p><div class="fila" style="margin-top:12px"><button class="sec" onclick="cerrarVelo()">Cancelar</button><button class="ok" onclick="hechoAccion(\'corregirHecho\','+i+',\'Abriendo la corrección…\')">Sí, corregir</button></div>');
+  velo('<h2>Corregir carnet</h2><p>Se abrirá la corrección de <b>'+esc(c.nombre)+'</b> en «Correcciones pendientes». Allí corrige los datos y lo envía.</p><p class="muted">La foto se toma del carnet anterior; súbala de nuevo solo si la foto es el error.'+(esInst()?'':' Si el carnet ya se imprimió, la reimpresión tiene costo.')+'</p><div class="fila" style="margin-top:12px"><button class="sec" onclick="cerrarVelo()">Cancelar</button><button class="ok" onclick="hechoAccion(\'corregirHecho\','+i+',\'Abriendo la corrección…\')">Sí, corregir</button></div>');
 }
 async function hechoAccion(fn, i, msg){
   var c = HECHOS[i]; if (!c) return;
@@ -263,7 +263,7 @@ function quitadasDe(l){
 }
 function nombreFila(f){ var p = D.personas.filter(function(x){return x.fila===f;})[0]; return p ? p.nombres+' '+p.apellidos : ''; }
 function corregirEnviada(f){
-  velo('<h2>Corregir carnet</h2><p>Se abrirá la corrección de <b>'+esc(nombreFila(f))+'</b> en «Correcciones pendientes». Allí corrige los datos y lo envía.</p><p class="muted">La foto se queda igual; súbala de nuevo solo si la foto es el error. Si el carnet ya se imprimió, la reimpresión tiene costo.</p><div class="fila" style="margin-top:12px"><button class="sec" onclick="cerrarVelo()">Cancelar</button><button class="ok" onclick="accionEnviada(\'corregirEnviada\','+f+',\'Abriendo la corrección…\')">Sí, corregir</button></div>');
+  velo('<h2>Corregir carnet</h2><p>Se abrirá la corrección de <b>'+esc(nombreFila(f))+'</b> en «Correcciones pendientes». Allí corrige los datos y lo envía.</p><p class="muted">La foto se queda igual; súbala de nuevo solo si la foto es el error.'+(esInst()?'':' Si el carnet ya se imprimió, la reimpresión tiene costo.')+'</p><div class="fila" style="margin-top:12px"><button class="sec" onclick="cerrarVelo()">Cancelar</button><button class="ok" onclick="accionEnviada(\'corregirEnviada\','+f+',\'Abriendo la corrección…\')">Sí, corregir</button></div>');
 }
 function quitarEnviada(f){
   velo('<h2>No trabaja aquí</h2><p>¿<b>'+esc(nombreFila(f))+'</b> <b>no trabaja</b> en su escuela?</p><p class="muted">Si se equivoca, puede deshacerlo con «Sí trabaja aquí».</p><div class="fila" style="margin-top:12px"><button class="sec" onclick="cerrarVelo()">Cancelar</button><button class="ok" onclick="accionEnviada(\'quitarEnviada\','+f+',\'Guardando…\')">Sí, no trabaja aquí</button></div>');
@@ -485,7 +485,10 @@ function revisarFoto(r){
 
 // ---------------------------------------------------------------- formulario de persona
 var P = null;   // persona en edición
-function nueva(lote){ P={lote:lote, nac:'V', tipo:'', genero:'', cargo:'', area:'', atipico:false, motivo:'', cargoOtro:false}; abrirForm(); }
+// W (Virginia 03-12): CDCE TÁCHIRA y DIRECCIÓN DE EDUCACIÓN tienen OFICINAS (lista que manda el servidor). Ahí la persona
+// elige su oficina y escribe su cargo a mano. En las escuelas (sin oficinas) el formulario queda igual que antes.
+function esInst(){ return !!(D && D.oficinas && D.oficinas.length); }
+function nueva(lote){ P={lote:lote, nac:'V', tipo:'', genero:'', cargo:'', area:'', atipico:false, motivo:'', cargoOtro:esInst(), oficina:''}; abrirForm(); }
 async function editar(fila){
   var p = D.personas.filter(function(x){return x.fila===fila;})[0]; if(!p) return;
   P = JSON.parse(JSON.stringify(p)); P.fotoId = p.foto; P.cargoBase=''; P.atipico=!!p.motivo; P.cargoOtro=false;
@@ -494,6 +497,7 @@ async function editar(fila){
   if (cg) { P.cargoBase=cg.m; if (!P.atipico && cg.tipo!==p.tipo && !D.cargos.some(function(c){return c.m===cg.m && c.tipo===p.tipo;})) P.cargoBase=''; }
   else if (ca) { P.cargoBase=ca.m; P.area=p.cargo.slice(p.cargo.indexOf(' DE ', ca.m.length-1)+4); }
   else { P.cargoOtro=true; P.cargoTexto=p.cargo; }
+  if (esInst()) { P.cargoOtro=true; P.cargoBase=''; P.cargoTexto=p.cargo; }
   abrirForm();
   if (p.foto) { try{ P.fotoImg = await img(await srv('fotoPersona', PARAMS.e, PARAMS.k, p.foto)); vistaPrevia(); }catch(e){} }
   else if (p.hecho && p.hechoId) {   // 17-11 (Virginia): corregir un carnet ya hecho sin volver a subir la foto
@@ -533,9 +537,11 @@ function abrirForm(){
   '<label>Apellidos (completos)</label><input id="fApe" enterkeyhint="done" value="'+esc(P.apellidos||'')+'" autocapitalize="characters">'+
   '<label>Es</label><select id="fGen"><option value="">— elija —</option><option value="F">Mujer</option><option value="M">Hombre</option></select>'+
   '<label>Tipo de personal</label><select id="fTipo"><option value="">— elija —</option><option>PERSONAL DOCENTE</option><option>PERSONAL ADMINISTRATIVO</option><option>PERSONAL OBRERO</option></select>'+
-  '<label style="font-weight:500"><input type="checkbox" id="fAtip" style="width:auto"> Caso especial: su cargo es de otro tipo de personal (por ejemplo, administrativo u obrero que da clases)</label>'+
+  (esInst() ? '<label>Oficina donde trabaja</label><select id="fOfi"><option value="">— elija su oficina —</option>'+D.oficinas.map(function(o){return '<option'+(P.oficina===o?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>'+
+     '<div class="muted">Si su oficina no está en la lista, avise a la coordinación.</div>' : '')+
+  '<label id="lAtip" style="font-weight:500"><input type="checkbox" id="fAtip" style="width:auto"> Caso especial: su cargo es de otro tipo de personal (por ejemplo, administrativo u obrero que da clases)</label>'+
   '<div id="fMotW" class="oculto"><label>Explique el caso</label><textarea id="fMot" rows="2" placeholder="Ej.: ex docente de CENIFA, cumple función de aula">'+esc(P.motivo||'')+'</textarea></div>'+
-  '<label>Cargo</label><select id="fCargo"></select>'+
+  '<label id="lCargo">Cargo</label><select id="fCargo"></select>'+
   '<div id="fAreaW" class="oculto"><label>Área del especialista</label><select id="fArea"><option value="">— elija —</option>'+AREAS.map(function(a){return '<option'+(P.area===a?' selected':'')+'>'+a+'</option>';}).join('')+'</select></div>'+
   '<div id="fOtroW" class="oculto"><label>Escriba el cargo</label><input id="fOtro" value="'+esc(P.cargoTexto||'')+'" autocapitalize="characters"><div class="muted">Un cargo nuevo lo revisa la coordinación antes de imprimir.</div></div>'+
   '<label>Foto</label><div class="aviso" style="margin:4px 0 8px">📸 <b>Siga estas instrucciones para la foto:</b><ul style="margin:6px 0 0 18px;padding:0">'+
@@ -544,13 +550,18 @@ function abrirForm(){
     '<li>Fondo claro y liso (una pared blanca), con buena luz y sin sombras en la cara.</li>'+
     '<li>Sin lentes oscuros, sin gorra, sin filtros.</li></ul></div>'+
     '<input type="file" id="fFoto" accept="image/*"><div id="fFotoMsg"></div>'+
-  '<div class="aviso" id="fAviso" style="margin-top:12px"><b>IMPORTANTE:</b> los datos de este carnet (nombres, cédula, cargo y foto) son <b>responsabilidad de quien los carga</b>. La coordinación no puede modificarlos. Revise bien cómo queda el carnet antes de guardar: si se imprime con un error de carga, <b>la reimpresión tendrá costo</b>.</div>'+
+  '<div class="aviso" id="fAviso" style="margin-top:12px"><b>IMPORTANTE:</b> los datos de este carnet (nombres, cédula, cargo y foto) son <b>responsabilidad de quien los carga</b>. La coordinación no puede modificarlos. Revise bien cómo queda el carnet antes de guardar'+(esInst()?'.':': si se imprime con un error de carga, <b>la reimpresión tendrá costo</b>.')+'</div>'+
   '<div id="fErr"></div><div class="fila" style="margin-top:14px"><button class="sec" onclick="volver()">Cancelar</button><button id="bGuardar" onclick="guardar()">Guardar</button></div>'+
   '</div><div class="prev"><canvas id="cv"></canvas><div class="t">Así quedará el carnet. Revise cada letra.</div></div></div></div>';
   $('fNac').value=P.nac||'V'; $('fGen').value=P.genero||''; $('fTipo').value=P.tipo||''; $('fAtip').checked=!!P.atipico;
   $('fCargo').innerHTML=opcionesCargo(); visibles();
-  ['fNac','fCed','fNom','fApe','fGen','fTipo','fCargo','fArea','fOtro','fMot','fAtip'].forEach(function(id){
+  ['fNac','fCed','fNom','fApe','fGen','fTipo','fCargo','fArea','fOtro','fMot','fAtip','fOfi'].forEach(function(id){ if(!$(id)) return;
     $(id).addEventListener('input', leer); $(id).addEventListener('change', leer); });
+  if (esInst()) {   // W: sin lista de cargos ni «caso especial»; el cargo se escribe
+    ['lCargo','fCargo','lAtip'].forEach(function(id){ $(id).classList.add('oculto'); });
+    $('fOtroW').querySelector('label').textContent='Su cargo (escríbalo como debe salir en el carnet)';
+    $('fOtroW').querySelector('.muted').textContent='Ejemplos: ANALISTA DE PERSONAL, SUPERVISORA, SECRETARIA, ASEADOR.';
+  }
   $('fFoto').addEventListener('change', nuevaFoto);
   ['fCed','fNom','fApe','fOtro'].forEach(function(id){ $(id).addEventListener('keydown', function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); this.blur(); } }); });
   window.scrollTo(0,0); vistaPrevia();
@@ -567,6 +578,7 @@ function leer(ev){
   if (ev && ev.target.id==='fCargo'){ var v=$('fCargo').value; P.cargoOtro = v==='__OTRO'; P.cargoBase = P.cargoOtro?'':v; }
   if (regen) { if (!P.atipico && P.cargoBase && !D.cargos.some(function(c){return c.m===P.cargoBase && c.tipo===P.tipo;})) P.cargoBase=''; $('fCargo').innerHTML=opcionesCargo(); }
   P.area=$('fArea').value; P.cargoTexto=$('fOtro').value.toUpperCase();
+  if (esInst()) { P.cargoOtro=true; P.cargoBase=''; P.atipico=false; P.oficina=$('fOfi')?$('fOfi').value:''; }
   visibles(); clearTimeout(leer.t); leer.t=setTimeout(vistaPrevia, 150);
 }
 function cargoFinal(){
@@ -588,13 +600,14 @@ async function nuevaFoto(){
   vistaPrevia();
 }
 // N4 (Virginia 20-11 09:35): la foto que no cumple queda bajo responsabilidad de la escuela; ya no la aprueba la coordinación.
-function pedirExcepcion(){ P.excepcionFoto = P.fotoRechazo; P.fotoRechazo=''; $('fFotoMsg').innerHTML='<div class="aviso"><b>Esta foto no cumple los estándares establecidos.</b> Si la deja, es responsabilidad de la escuela que no salga bien en el carnet, y la reimpresión tendrá costo.</div>'; }
+function pedirExcepcion(){ P.excepcionFoto = P.fotoRechazo; P.fotoRechazo=''; $('fFotoMsg').innerHTML='<div class="aviso"><b>Esta foto no cumple los estándares establecidos.</b> Si la deja, es responsabilidad de la escuela que no salga bien en el carnet'+(esInst()?'.':', y la reimpresión tendrá costo.')+'</div>'; }
 
 function vistaPrevia(){
   var cv=$('cv'); if(!cv) return;
   var nom=(P.nombres||'').trim().replace(/\s+/g,' '), ape=(P.apellidos||'').trim().replace(/\s+/g,' ');
   var tipo=P.tipo||'PERSONAL DOCENTE';
   var p={nombres:nom||'NOMBRES', apellidos:ape||'APELLIDOS', nombre:((nom||'NOMBRES')+' '+(ape||'APELLIDOS')), ci:(P.nac||'V')+'-'+(P.cedula||'00000000'), tipo:tipo, cargo:cargoFinal()||'CARGO'};
+  if (esInst()) p.oficina = P.oficina || 'OFICINA';   // W
   CARNET.render(cv, BG[CARNET.grupo(tipo)], p, {corto:D.escuela.corto, oficial:D.escuela.oficial, periodo:D.periodo}, P.fotoImg||null);
 }
 
@@ -610,7 +623,8 @@ async function guardar(){
   var err=function(m){$('fErr').innerHTML='<div class="err">'+esc(m)+'</div>'; aviso(m);};
   if (P.fotoRechazo) return err('La foto no cumple los estándares. Suba otra, o toque «Dejar esta foto bajo responsabilidad de la escuela».');
   if (!P.fotoData && !P.fotoId) return err('Falta la foto.');
-  var cargo=cargoFinal(); if(!cargo) return err(P.cargoBase==='DOCENTE ESPECIALISTA'?'Elija el área del especialista.':'Elija el cargo.');
+  if (esInst() && !P.oficina) return err('Elija la oficina donde trabaja.');
+  var cargo=cargoFinal(); if(!cargo) return err(esInst()?'Escriba su cargo.':(P.cargoBase==='DOCENTE ESPECIALISTA'?'Elija el área del especialista.':'Elija el cargo.'));
   var rep = palabrasRepetidas(P.nombres, P.apellidos), firma = (P.nombres||'')+'|'+(P.apellidos||'');
   if (rep.length && P.nombresVistos !== firma) {   // N3 (Virginia 20-11): solo aviso; la segunda vez guarda igual
     P.nombresVistos = firma;
@@ -619,7 +633,7 @@ async function guardar(){
       '<div class="fila" style="margin-top:12px"><button class="sec" onclick="cerrarVelo()">Corregir</button><button class="ok" onclick="cerrarVelo();guardar()">Está bien, guardar igual</button></div>');
   }
   var d={fila:P.fila||'', lote:P.lote, nac:P.nac, cedula:P.cedula, nombres:P.nombres, apellidos:P.apellidos, genero:P.genero, tipo:P.tipo,
-         cargo:cargo, area:P.area||'', atipico:P.atipico, motivo:P.motivo, cargoOtro:P.cargoOtro, foto:P.fotoData||'', fotoId:P.fotoData?'':P.fotoId, excepcionFoto:P.excepcionFoto||'', fotoAnterior:!!P.fotoAnterior};
+         cargo:cargo, area:P.area||'', atipico:P.atipico, motivo:P.motivo, cargoOtro:P.cargoOtro, foto:P.fotoData||'', fotoId:P.fotoData?'':P.fotoId, excepcionFoto:P.excepcionFoto||'', fotoAnterior:!!P.fotoAnterior, oficina:esInst()?(P.oficina||''):''};
   cargando();
   try{ var r = await srv('guardarPersona', PARAMS.e, PARAMS.k, d); ESTADO.vista='inicio'; refrescar(r); cerrarVelo(); window.scrollTo(0,0); }
   catch(e){ cerrarVelo(); err(e); }

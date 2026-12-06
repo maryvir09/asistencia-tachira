@@ -82,7 +82,7 @@ var CARNET = (function () {
     return nom + '\n' + p.nombre + '\nC.I.: ' + p.ci;
   }
 
-  // p: {nombres, apellidos, nombre, ci, tipo, cargo}; inst: {corto, oficial, periodo}
+  // p: {nombres, apellidos, nombre, ci, tipo, cargo, oficina?}; inst: {corto, oficial, periodo}
   function render(canvas, bgImg, p, inst, photoImg) {
     canvas.width = W; canvas.height = H;
     var ctx = canvas.getContext('2d');
@@ -117,8 +117,18 @@ var CARNET = (function () {
 
     // 3) Institución
     var school = (inst.corto || '').toUpperCase(), band = instBottom - instTop;
-    var fs = fitFont(school, 'xbold', 4.6, MAXW);
-    if (fs >= pyRound(3.9 * MM)) {
+    // W (Virginia 03-12): CDCE TÁCHIRA y DIRECCIÓN DE EDUCACIÓN llevan la OFICINA debajo del nombre de la institución.
+    // Sin oficina (todas las escuelas) no cambia nada: mismo espacio, mismo dibujo.
+    var oficina = (p.oficina || '').toUpperCase().replace(/\s+/g, ' ').trim(), emMax = 4.6, una = 3.9;
+    if (oficina) {
+      var eo = 2.2, ol;
+      while (true) { ol = wrap(oficina, 'bold', size(eo), MAXW - 3); if (ol.length <= 2 || eo <= 1.6) break; eo -= 0.05; }
+      var olh = eo * 1.08, ofTop = instBottom - (eo + olh * (ol.length - 1));
+      ol.forEach(function (ln, i) { center(ctx, ln, 'bold', fitFont(ln, 'bold', eo, MAXW - 3), CX, ofTop + i * olh); });
+      band = ofTop - 0.7 - instTop; emMax = Math.min(4.6, band); una = Math.min(3.9, band, 2.6);
+    }
+    var fs = fitFont(school, 'xbold', emMax, MAXW);
+    if (fs >= pyRound(una * MM)) {
       center(ctx, school, 'xbold', fs, CX, instTop + (band - fs / MM) / 2);
     } else {
       var e2 = 3.1, ls, alto;
