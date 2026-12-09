@@ -46,6 +46,7 @@ html,body{overflow-x:hidden}.fila>input{min-width:0;flex:1 1 auto;width:auto}
 
 <script src="qr.js?v=1"></script>
 <script src="render.js?v=2"></script>
+<script src="render_pc.js?v=1"></script>
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbymxmjlvceY5IaQkz28MOsvxwk7TNmNXQ5cKL92t6aA1-eiSxvRmFMFy54w_70ALltTzg/exec';
 var PARAMS = (function(){ var q=new URLSearchParams(location.search); return { e:q.get('e')||'', k:q.get('k')||'' }; })();
@@ -488,7 +489,17 @@ var P = null;   // persona en edición
 // W (Virginia 03-12): CDCE TÁCHIRA y DIRECCIÓN DE EDUCACIÓN tienen OFICINAS (lista que manda el servidor). Ahí la persona
 // elige su oficina y escribe su cargo a mano. En las escuelas (sin oficinas) el formulario queda igual que antes.
 function esInst(){ return !!(D && D.oficinas && D.oficinas.length); }
-function nueva(lote){ P={lote:lote, nac:'V', tipo:'', genero:'', cargo:'', area:'', atipico:false, motivo:'', cargoOtro:esInst(), oficina:''}; abrirForm(); }
+// X (Virginia 03-12 / 08-12): PROTECCIÓN CIVIL URIBANTE (formato PC): su propio carnet; cargo y rango escritos, tipo de sangre de una lista,
+// sin tipo de personal. El código del QR lo pone el servidor al guardar.
+function esPC(){ return !!(D && D.formato === 'PC'); }
+var SANGRES = ['A+','A-','B+','B-','AB+','AB-','O+','O-'];
+async function prepPC(){
+  if (prepPC.v) return prepPC.v;
+  await PCARNET.loadFonts({reg:'assets/pc/LiberationSans-Regular.ttf', bold:'assets/pc/LiberationSans-Bold.ttf', xbold:'assets/Inter-ExtraBold.otf'});
+  prepPC.v = {logo: await img('assets/pc/pc_logo.png')};
+  return prepPC.v;
+}
+function nueva(lote){ P={lote:lote, nac:'V', tipo:'', genero:'', cargo:'', area:'', atipico:false, motivo:'', cargoOtro:esInst()||esPC(), oficina:'', rango:'', sangre:''}; abrirForm(); }
 async function editar(fila){
   var p = D.personas.filter(function(x){return x.fila===fila;})[0]; if(!p) return;
   P = JSON.parse(JSON.stringify(p)); P.fotoId = p.foto; P.cargoBase=''; P.atipico=!!p.motivo; P.cargoOtro=false;
@@ -497,7 +508,7 @@ async function editar(fila){
   if (cg) { P.cargoBase=cg.m; if (!P.atipico && cg.tipo!==p.tipo && !D.cargos.some(function(c){return c.m===cg.m && c.tipo===p.tipo;})) P.cargoBase=''; }
   else if (ca) { P.cargoBase=ca.m; P.area=p.cargo.slice(p.cargo.indexOf(' DE ', ca.m.length-1)+4); }
   else { P.cargoOtro=true; P.cargoTexto=p.cargo; }
-  if (esInst()) { P.cargoOtro=true; P.cargoBase=''; P.cargoTexto=p.cargo; }
+  if (esInst() || esPC()) { P.cargoOtro=true; P.cargoBase=''; P.cargoTexto=p.cargo; }   // X: PC igual
   abrirForm();
   if (p.foto) { try{ P.fotoImg = await img(await srv('fotoPersona', PARAMS.e, PARAMS.k, p.foto)); vistaPrevia(); }catch(e){} }
   else if (p.hecho && p.hechoId) {   // 17-11 (Virginia): corregir un carnet ya hecho sin volver a subir la foto
@@ -536,7 +547,9 @@ function abrirForm(){
   '<label>Nombres (completos, sin iniciales)</label><input id="fNom" enterkeyhint="done" value="'+esc(P.nombres||'')+'" autocapitalize="characters">'+
   '<label>Apellidos (completos)</label><input id="fApe" enterkeyhint="done" value="'+esc(P.apellidos||'')+'" autocapitalize="characters">'+
   '<label>Es</label><select id="fGen"><option value="">— elija —</option><option value="F">Mujer</option><option value="M">Hombre</option></select>'+
-  '<label>Tipo de personal</label><select id="fTipo"><option value="">— elija —</option><option>PERSONAL DOCENTE</option><option>PERSONAL ADMINISTRATIVO</option><option>PERSONAL OBRERO</option></select>'+
+  '<div id="fTipoW"><label>Tipo de personal</label><select id="fTipo"><option value="">— elija —</option><option>PERSONAL DOCENTE</option><option>PERSONAL ADMINISTRATIVO</option><option>PERSONAL OBRERO</option></select></div>'+
+  (esPC() ? '<label>Rango</label><input id="fRango" enterkeyhint="done" autocapitalize="characters" placeholder="Ej.: SARGENTO, CABO, BOMBERO" value="'+esc(P.rango||'')+'">'+
+     '<label>Tipo de sangre</label><select id="fSangre"><option value="">— elija —</option>'+SANGRES.map(function(x){return '<option'+(P.sangre===x?' selected':'')+'>'+x+'</option>';}).join('')+'</select>' : '')+
   (esInst() ? '<label>Oficina donde trabaja</label><select id="fOfi"><option value="">— elija su oficina —</option>'+D.oficinas.map(function(o){return '<option'+(P.oficina===o?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>'+
      '<div class="muted">Si su oficina no está en la lista, avise a la coordinación.</div>' : '')+
   '<label id="lAtip" style="font-weight:500"><input type="checkbox" id="fAtip" style="width:auto"> Caso especial: su cargo es de otro tipo de personal (por ejemplo, administrativo u obrero que da clases)</label>'+
@@ -555,15 +568,16 @@ function abrirForm(){
   '</div><div class="prev"><canvas id="cv"></canvas><div class="t">Así quedará el carnet. Revise cada letra.</div></div></div></div>';
   $('fNac').value=P.nac||'V'; $('fGen').value=P.genero||''; $('fTipo').value=P.tipo||''; $('fAtip').checked=!!P.atipico;
   $('fCargo').innerHTML=opcionesCargo(); visibles();
-  ['fNac','fCed','fNom','fApe','fGen','fTipo','fCargo','fArea','fOtro','fMot','fAtip','fOfi'].forEach(function(id){ if(!$(id)) return;
+  ['fNac','fCed','fNom','fApe','fGen','fTipo','fCargo','fArea','fOtro','fMot','fAtip','fOfi','fRango','fSangre'].forEach(function(id){ if(!$(id)) return;
     $(id).addEventListener('input', leer); $(id).addEventListener('change', leer); });
-  if (esInst()) {   // W: sin lista de cargos ni «caso especial»; el cargo se escribe
+  if (esPC()) $('fTipoW').classList.add('oculto');   // X: sin tipo de personal
+  if (esInst() || esPC()) {   // W: sin lista de cargos ni «caso especial»; el cargo se escribe (X: PC igual)
     ['lCargo','fCargo','lAtip'].forEach(function(id){ $(id).classList.add('oculto'); });
     $('fOtroW').querySelector('label').textContent='Su cargo (escríbalo como debe salir en el carnet)';
-    $('fOtroW').querySelector('.muted').textContent='Ejemplos: ANALISTA DE PERSONAL, SUPERVISORA, SECRETARIA, ASEADOR.';
+    $('fOtroW').querySelector('.muted').textContent=esPC()?'Ejemplos: OPERADOR DE RESCATE, PARAMÉDICO, COORDINADOR DE OPERACIONES.':'Ejemplos: ANALISTA DE PERSONAL, SUPERVISORA, SECRETARIA, ASEADOR.';
   }
   $('fFoto').addEventListener('change', nuevaFoto);
-  ['fCed','fNom','fApe','fOtro'].forEach(function(id){ $(id).addEventListener('keydown', function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); this.blur(); } }); });
+  ['fCed','fNom','fApe','fOtro','fRango'].forEach(function(id){ if(!$(id)) return; $(id).addEventListener('keydown', function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); this.blur(); } }); });
   window.scrollTo(0,0); vistaPrevia();
 }
 function visibles(){
@@ -579,6 +593,7 @@ function leer(ev){
   if (regen) { if (!P.atipico && P.cargoBase && !D.cargos.some(function(c){return c.m===P.cargoBase && c.tipo===P.tipo;})) P.cargoBase=''; $('fCargo').innerHTML=opcionesCargo(); }
   P.area=$('fArea').value; P.cargoTexto=$('fOtro').value.toUpperCase();
   if (esInst()) { P.cargoOtro=true; P.cargoBase=''; P.atipico=false; P.oficina=$('fOfi')?$('fOfi').value:''; }
+  if (esPC()) { P.cargoOtro=true; P.cargoBase=''; P.atipico=false; P.rango=$('fRango').value.toUpperCase(); P.sangre=$('fSangre').value; }   // X
   visibles(); clearTimeout(leer.t); leer.t=setTimeout(vistaPrevia, 150);
 }
 function cargoFinal(){
@@ -604,6 +619,12 @@ function pedirExcepcion(){ P.excepcionFoto = P.fotoRechazo; P.fotoRechazo=''; $(
 
 function vistaPrevia(){
   var cv=$('cv'); if(!cv) return;
+  if (esPC()) {   // X: carnet de Protección Civil (el QR va atrás y lo pone el sistema)
+    var pc = P; prepPC().then(function(A){ if (P !== pc || !$('cv')) return;
+      PCARNET.frente($('cv'), {nombre:((P.apellidos||'APELLIDOS').trim()+' '+(P.nombres||'NOMBRES').trim()).replace(/\s+/g,' '), ci:(P.nac||'V')+'-'+(P.cedula||'00000000'),
+        cargo:cargoFinal()||'CARGO', rango:P.rango||'RANGO', sangre:P.sangre||''}, {logo:A.logo, foto:P.fotoImg||null}); }).catch(function(){});
+    return;
+  }
   var nom=(P.nombres||'').trim().replace(/\s+/g,' '), ape=(P.apellidos||'').trim().replace(/\s+/g,' ');
   var tipo=P.tipo||'PERSONAL DOCENTE';
   var p={nombres:nom||'NOMBRES', apellidos:ape||'APELLIDOS', nombre:((nom||'NOMBRES')+' '+(ape||'APELLIDOS')), ci:(P.nac||'V')+'-'+(P.cedula||'00000000'), tipo:tipo, cargo:cargoFinal()||'CARGO'};
@@ -624,7 +645,9 @@ async function guardar(){
   if (P.fotoRechazo) return err('La foto no cumple los estándares. Suba otra, o toque «Dejar esta foto bajo responsabilidad de la escuela».');
   if (!P.fotoData && !P.fotoId) return err('Falta la foto.');
   if (esInst() && !P.oficina) return err('Elija la oficina donde trabaja.');
-  var cargo=cargoFinal(); if(!cargo) return err(esInst()?'Escriba su cargo.':(P.cargoBase==='DOCENTE ESPECIALISTA'?'Elija el área del especialista.':'Elija el cargo.'));
+  if (esPC() && !(P.rango||'').trim()) return err('Escriba el rango.');   // X
+  if (esPC() && SANGRES.indexOf(P.sangre) < 0) return err('Elija el tipo de sangre.');
+  var cargo=cargoFinal(); if(!cargo) return err(esInst()||esPC()?'Escriba su cargo.':(P.cargoBase==='DOCENTE ESPECIALISTA'?'Elija el área del especialista.':'Elija el cargo.'));
   var rep = palabrasRepetidas(P.nombres, P.apellidos), firma = (P.nombres||'')+'|'+(P.apellidos||'');
   if (rep.length && P.nombresVistos !== firma) {   // N3 (Virginia 20-11): solo aviso; la segunda vez guarda igual
     P.nombresVistos = firma;
@@ -633,7 +656,7 @@ async function guardar(){
       '<div class="fila" style="margin-top:12px"><button class="sec" onclick="cerrarVelo()">Corregir</button><button class="ok" onclick="cerrarVelo();guardar()">Está bien, guardar igual</button></div>');
   }
   var d={fila:P.fila||'', lote:P.lote, nac:P.nac, cedula:P.cedula, nombres:P.nombres, apellidos:P.apellidos, genero:P.genero, tipo:P.tipo,
-         cargo:cargo, area:P.area||'', atipico:P.atipico, motivo:P.motivo, cargoOtro:P.cargoOtro, foto:P.fotoData||'', fotoId:P.fotoData?'':P.fotoId, excepcionFoto:P.excepcionFoto||'', fotoAnterior:!!P.fotoAnterior, oficina:esInst()?(P.oficina||''):''};
+         cargo:cargo, area:P.area||'', atipico:P.atipico, motivo:P.motivo, cargoOtro:P.cargoOtro, foto:P.fotoData||'', fotoId:P.fotoData?'':P.fotoId, excepcionFoto:P.excepcionFoto||'', fotoAnterior:!!P.fotoAnterior, oficina:esInst()?(P.oficina||''):'', rango:esPC()?(P.rango||''):'', sangre:esPC()?(P.sangre||''):''};
   cargando();
   try{ var r = await srv('guardarPersona', PARAMS.e, PARAMS.k, d); ESTADO.vista='inicio'; refrescar(r); cerrarVelo(); window.scrollTo(0,0); }
   catch(e){ cerrarVelo(); err(e); }

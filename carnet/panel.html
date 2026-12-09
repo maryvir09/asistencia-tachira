@@ -49,6 +49,7 @@ html,body{overflow-x:hidden}.fila>input{min-width:0;flex:1 1 auto;width:auto}
 <div id="velo" class="velo oculto"><div class="card" id="veloC"></div></div>
 <script src="qr.js?v=1"></script>
 <script src="render.js?v=2"></script>
+<script src="render_pc.js?v=1"></script>
 <script>
 var PARAMS = (function(){ var o={}; new URLSearchParams(location.search).forEach(function(v,k){ o[k]=v; });
   try{ if (o.admin) { localStorage.setItem('panel_k', o.admin); history.replaceState(null, '', location.pathname); } else o.admin = localStorage.getItem('panel_k') || ''; }catch(e){}
@@ -411,13 +412,32 @@ function confirmarFotoAnterior_(nombres){
       '<button class="sec full" style="margin:6px 0" onclick="__fotoAntResp(false)">Cancelar</button>');
   });
 }
+// X (Virginia 03-12 / 08-12): PROTECCIÓN CIVIL URIBANTE (formato PC) usa su propio carnet (render_pc.js) y lleva REVERSO:
+// cada carnet sale en 2 páginas seguidas (frente y reverso), porque el reverso trae el QR de verificación de esa persona.
+var PC_VERIFICAR = 'https://maryvir09.github.io/asistencia-tachira/pc/?c=';
+async function prepPC_(){
+  if (prepPC_.v) return prepPC_.v;
+  await PCARNET.loadFonts({reg:'assets/pc/LiberationSans-Regular.ttf', bold:'assets/pc/LiberationSans-Bold.ttf', xbold:'assets/Inter-ExtraBold.otf'});
+  prepPC_.v = {logo: await img('assets/pc/pc_logo.png'), fondo: await img('assets/pc/pc_reverso.png')};
+  return prepPC_.v;
+}
+function frentePC_(cv, p, foto, A){ PCARNET.frente(cv, {nombre:p.apellidos+' '+p.nombres, ci:p.nac+'-'+p.cedula, cargo:p.cargo, rango:p.rango, sangre:p.sangre}, {logo:A.logo, foto:foto}); }
+async function reversoPC_(doc, p, A){
+  if (!/^[A-Z0-9]{6}$/.test(p.qr||'')) throw 'A '+p.nombres+' '+p.apellidos+' le falta el código del QR. Pídale que guarde su carnet otra vez.';
+  // El QR sirve para DOS cosas (Virginia 09-12: «ellos también van para el sistema de asistencia»):
+  // 1) cualquier teléfono abre la página de verificación (?c=CÓDIGO); 2) la app de asistencia lee la cédula de «#CI:V-12345678»
+  // (su leerQR busca «C.I.» con el número en cualquier parte del texto). El #… no llega al servidor ni cambia la verificación.
+  var c2 = document.createElement('canvas'); PCARNET.reverso(c2, A.fondo, PC_VERIFICAR + p.qr + '#CI:' + (p.nac||'V') + '-' + p.cedula);
+  var im2 = await doc.embedJpg(c2.toDataURL('image/jpeg', 0.95));
+  doc.addPage([mmPt(62), mmPt(95)]).drawImage(im2, {x:0, y:0, width:mmPt(62), height:mmPt(95)});
+}
 async function pdf(lote){
   cargando('Preparando carnets…');
   try{
     var d = await srv('lotePdf', K, lote);
     if ((d.fotoAnterior||[]).length && !(await confirmarFotoAnterior_(d.fotoAnterior))) return cerrarVelo();   // P-A 21-11 (Virginia: que Rossy genere sola; antes aquí se detenía)
     cargando('Preparando carnets…');
-    await CARNET.loadFonts(d.assets.fonts);
+    await CARNET.loadFonts(d.assets.fonts); var APC = d.formato==='PC' ? await prepPC_() : null;   // X
     var bg={}; for (var g in d.assets.bg) bg[g]=await img(d.assets.bg[g]);
     var inst={corto:d.escuela.corto, oficial:d.escuela.oficial, periodo:d.periodo};
     var cv=document.createElement('canvas'), partes=[], doc=null, n=0, thumbs=[], revisar=[];
@@ -428,14 +448,16 @@ async function pdf(lote){
       if (n===0) doc = await PDFLib.PDFDocument.create();
       var foto = p.foto ? await fotoDe_(p, FOTOS_PEDIDAS) : null, notas = [];   // O 20-11: la foto ya viene pedida de a 4 · R 21-11: si no abre, dice de quién es
       // 18-11 (versión L): encuadre, nitidez y tamaño exacto del marco (522 x 638) como la PC. Si falla, no se genera el PDF.
-      if (foto) { $('barT').textContent=(i+1)+' de '+d.personas.length+' · preparando la foto…'; await new Promise(function(r){ setTimeout(r, 30); }); var rc = await recortarCaptura_(foto), dud = recortarCaptura_.dudosa; var pf = await FOTO.preparar(rc, {w:522, h:638}); foto = pf.marco; notas = pf.notas.filter(function(t){ return /no se detectó la cara/.test(t); }); if (dud) notas.push('parece un capture y no se pudo recortar'); }   // 18-11 Virginia: sin avisos nuevos; solo si no hay cara
+      if (foto) { $('barT').textContent=(i+1)+' de '+d.personas.length+' · preparando la foto…'; await new Promise(function(r){ setTimeout(r, 30); }); var rc = await recortarCaptura_(foto), dud = recortarCaptura_.dudosa; var pf = await FOTO.preparar(rc, APC?{w:522, h:662}:{w:522, h:638}); foto = pf.marco; notas = pf.notas.filter(function(t){ return /no se detectó la cara/.test(t); }); if (dud) notas.push('parece un capture y no se pudo recortar'); }   // 18-11 Virginia: sin avisos nuevos; solo si no hay cara
       if (p.fotoAnterior) notas.push('usa la foto del carnet anterior (copia del sistema)');   // Q 21-11: se repite el aviso al final
       if (notas.length) revisar.push((i+1)+'. '+p.nombres+' '+p.apellidos+': '+notas.join('; '));
+      if (APC) frentePC_(cv, p, foto, APC); else   // X
       CARNET.render(cv, bg[CARNET.grupo(p.tipo)], {nombres:p.nombres, apellidos:p.apellidos, nombre:p.nombres+' '+p.apellidos, ci:p.nac+'-'+p.cedula, tipo:p.tipo, cargo:p.cargo, oficina:p.oficina||''}, inst, foto);
       var jpg = cv.toDataURL('image/jpeg', 0.95);
       thumbs.push('<figure style="margin:0"><img src="'+jpg+'" style="width:150px;border-radius:6px;box-shadow:0 2px 8px #0002"><figcaption class="muted" style="width:150px;font-size:12px">'+(i+1)+'. '+esc(p.nombres+' '+p.apellidos)+(notas.length?'<br><b style="color:#a12b2b">Revisar: '+esc(notas.join('; '))+'</b>':'')+'</figcaption></figure>');
       var im = await doc.embedJpg(jpg);
       var pg = doc.addPage([mmPt(62), mmPt(95)]); pg.drawImage(im, {x:0, y:0, width:mmPt(62), height:mmPt(95)});
+      if (APC) await reversoPC_(doc, p, APC);   // X: el reverso con su QR va justo después de su frente
       n++; $('bar').style.width = Math.round(100*(i+1)/d.personas.length)+'%'; $('barT').textContent=(i+1)+' de '+d.personas.length;
       if (n===POR_PDF || i===d.personas.length-1){ partes.push(await doc.saveAsBase64({dataUri:true})); n=0; }
     }
@@ -459,7 +481,7 @@ async function pdfEscuela(cod){
     var d = await srv('escuelaPdf', K, cod), grupos = d.lotes.map(function(x){return x.lote;});
     if ((d.fotoAnterior||[]).length && !(await confirmarFotoAnterior_(d.fotoAnterior))) return cerrarVelo();   // P-A 21-11 (Virginia: que Rossy genere sola; antes aquí se detenía)
     cargando('Preparando carnets…');
-    await CARNET.loadFonts(d.assets.fonts);
+    await CARNET.loadFonts(d.assets.fonts); var APC = d.formato==='PC' ? await prepPC_() : null;   // X
     var bg={}; for (var g in d.assets.bg) bg[g]=await img(d.assets.bg[g]);
     var inst={corto:d.escuela.corto, oficial:d.escuela.oficial, periodo:d.periodo};
     var cv=document.createElement('canvas'), partes=[], doc=null, n=0, thumbs=[], revisar=[];
@@ -470,14 +492,16 @@ async function pdfEscuela(cod){
       if (n===0) doc = await PDFLib.PDFDocument.create();
       var foto = p.foto ? await fotoDe_(p, FOTOS_PEDIDAS) : null, notas = [];   // O 20-11: la foto ya viene pedida de a 4 · R 21-11: si no abre, dice de quién es
       // 18-11 (versión L): encuadre, nitidez y tamaño exacto del marco (522 x 638) como la PC. Si falla, no se genera el PDF.
-      if (foto) { $('barT').textContent=(i+1)+' de '+d.personas.length+' · preparando la foto…'; await new Promise(function(r){ setTimeout(r, 30); }); var rc = await recortarCaptura_(foto), dud = recortarCaptura_.dudosa; var pf = await FOTO.preparar(rc, {w:522, h:638}); foto = pf.marco; notas = pf.notas.filter(function(t){ return /no se detectó la cara/.test(t); }); if (dud) notas.push('parece un capture y no se pudo recortar'); }   // 18-11 Virginia: sin avisos nuevos; solo si no hay cara
+      if (foto) { $('barT').textContent=(i+1)+' de '+d.personas.length+' · preparando la foto…'; await new Promise(function(r){ setTimeout(r, 30); }); var rc = await recortarCaptura_(foto), dud = recortarCaptura_.dudosa; var pf = await FOTO.preparar(rc, APC?{w:522, h:662}:{w:522, h:638}); foto = pf.marco; notas = pf.notas.filter(function(t){ return /no se detectó la cara/.test(t); }); if (dud) notas.push('parece un capture y no se pudo recortar'); }   // 18-11 Virginia: sin avisos nuevos; solo si no hay cara
       if (p.fotoAnterior) notas.push('usa la foto del carnet anterior (copia del sistema)');   // Q 21-11: se repite el aviso al final
       if (notas.length) revisar.push((i+1)+'. '+p.nombres+' '+p.apellidos+': '+notas.join('; '));
+      if (APC) frentePC_(cv, p, foto, APC); else   // X
       CARNET.render(cv, bg[CARNET.grupo(p.tipo)], {nombres:p.nombres, apellidos:p.apellidos, nombre:p.nombres+' '+p.apellidos, ci:p.nac+'-'+p.cedula, tipo:p.tipo, cargo:p.cargo, oficina:p.oficina||''}, inst, foto);
       var jpg = cv.toDataURL('image/jpeg', 0.95);
       thumbs.push('<figure style="margin:0"><img src="'+jpg+'" style="width:150px;border-radius:6px;box-shadow:0 2px 8px #0002"><figcaption class="muted" style="width:150px;font-size:12px">'+(i+1)+'. '+esc(p.nombres+' '+p.apellidos)+(notas.length?'<br><b style="color:#a12b2b">Revisar: '+esc(notas.join('; '))+'</b>':'')+'</figcaption></figure>');
       var im = await doc.embedJpg(jpg);
       var pg = doc.addPage([mmPt(62), mmPt(95)]); pg.drawImage(im, {x:0, y:0, width:mmPt(62), height:mmPt(95)});
+      if (APC) await reversoPC_(doc, p, APC);   // X: el reverso con su QR va justo después de su frente
       n++; $('bar').style.width = Math.round(100*(i+1)/d.personas.length)+'%'; $('barT').textContent=(i+1)+' de '+d.personas.length;
       if (n===POR_PDF || i===d.personas.length-1){ partes.push(await doc.saveAsBase64({dataUri:true})); n=0; }
     }
