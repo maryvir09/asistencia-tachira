@@ -116,10 +116,10 @@ function pintar(){
   var nAl = D.alertas.filter(function(a){return mio(a.municipio);}).length;
   $('hSub').textContent = 'Hola, ' + D.usuario + ' · Última carga del estado de cuenta: ' + (D.ultimaCarga || 'nunca') + textoDoble();
   var nP = {}; D.pagos.forEach(function(p){ nP[p.lote||p.id]=1; });
-  var t=[['pagos','Pagos en espera ('+Object.keys(nP).length+')'],['recibidos','Pagos recibidos'],['banco','Cargar estado de cuenta'],['alertas','Alertas ('+nAl+')'],['lotes','Para revisar ('+term+')'],['reporte','Reporte del día'],['enlaces','Enlaces de escuelas']];
+  var t=[['pagos','Pagos en espera ('+Object.keys(nP).length+')'],['recibidos','Pagos recibidos'],['banco','Cargar estado de cuenta'],['alertas','Alertas ('+nAl+')'],['lotes','Para revisar ('+term+')'],['reporte','Reporte del día'],['enlaces','Enlaces de escuelas'],['trancadas','Escuelas trancadas'],['hacer','Hacer y deshacer']];   // Y 09-12
   var filtro = D.misMunicipios.length ? '<label style="display:flex;gap:6px;align-items:center;font-weight:500;margin:0 0 0 6px"><input type="checkbox" style="width:auto" '+(MIOS?'checked':'')+' onchange="MIOS=this.checked;pintar()"> Solo mis municipios</label>' : '';
   $('tabs').innerHTML = filtro + t.map(function(x){return '<button class="'+(TAB===x[0]?'act':'')+'" onclick="TAB=\''+x[0]+'\';pintar()">'+x[1]+'</button>';}).join('');
-  $('app').innerHTML = ({pagos:vPagos, recibidos:vRecibidos, banco:vBanco, alertas:vAlertas, lotes:vLotes, reporte:vReporte, enlaces:vEnlaces})[TAB]();
+  $('app').innerHTML = ({pagos:vPagos, recibidos:vRecibidos, banco:vBanco, alertas:vAlertas, lotes:vLotes, reporte:vReporte, enlaces:vEnlaces, trancadas:vTrancadas, hacer:vHacer})[TAB]();
 }
 
 // S 21-11 (Virginia): «Pagos recibidos» — todos los pagos que subieron las escuelas por el sistema (no los del Excel),
@@ -556,5 +556,57 @@ async function crearEnlace(cod){
 }
 function salir(){ try{ localStorage.removeItem('panel_k'); }catch(e){} location.href = location.pathname + '?salio=1'; }
 arrancar();
+// ================= VERSIÓN Y (Virginia 09-12): hacer y deshacer desde el panel, en TODOS los municipios. Todo queda en «Bitácora panel».
+var HX=null, HQ='', TR=null;
+// Revisión B17: dentro de onclick='…' hace falta escapar también la comilla simple y la barra.
+function escJ(s){ return esc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'")).replace(/'/g,'&#39;'); }
+function vTrancadas(){
+  if (!TR) { setTimeout(cargarTrancadas,0); return '<div class="card"><p class="muted">Buscando las escuelas trancadas…</p></div>'; }
+  var L = TR.filter(function(t){ return mio(t.municipio); });
+  return '<div class="card"><h2>Escuelas trancadas ('+L.length+')</h2><p class="muted">Grupos con gente cargada que todavía no se han terminado, y por qué. <button class="sec" onclick="TR=null;pintar()">Actualizar</button></p></div>'+
+    L.map(function(t){ return '<div class="card"><b>'+esc(t.nombre)+'</b> <span class="muted">'+esc(t.codigo)+' · '+esc(t.municipio)+' · grupo '+esc(t.lote)+' · '+t.personas+' de '+esc(t.cupos)+' · '+esc(t.estado)+'</span>'+
+      '<div class="aviso">'+t.motivos.map(esc).join(' · ')+'</div><div class="fila" style="margin-top:8px">'+
+      '<button class="sec" onclick="HQ=\''+escJ(t.codigo)+'\';TAB=\'hacer\';buscarHX()">Ver y corregir</button>'+
+      '<button class="sec" onclick="entrarEsc(\''+escJ(t.codigo)+'\')">Entrar como la escuela</button>'+
+      (t.estado==='ABIERTO'?'<button class="ok" onclick="accionY(\'terminarPorEscuela\',\''+escJ(t.lote)+'\',\'¿Terminar el grupo '+escJ(t.lote)+' por la escuela? Si alguien está por corregir o esperando aprobación, el sistema le dirá quién.\')">Terminar por la escuela</button>':'')+
+      (t.tel?'<button class="sec" onclick="waTrancada('+TR.indexOf(t)+')">Mensaje al director</button>':'')+'</div></div>'; }).join('');
+}
+async function cargarTrancadas(){ try{ TR = await srv('trancadas', K); pintar(); }catch(e){ TR=[]; fallo(e); } }
+function waTrancada(i){ var t=TR[i], tel=String(t.tel).replace(/\D/g,'').replace(/^0/,'58');
+  var m='Buen día, estimado(a) director(a)'+(t.director?' '+t.director:'')+'. Le escribe la Lic. '+(D.usuario==='Rossy'?'Rossy Daniela Camargo':'María Virginia Duque')+', de la empresa de carnetización. Su grupo de carnets de '+t.nombre+' está pendiente: '+t.motivos.join(', ')+'. Por favor entre al sistema, revise y pulse «Terminar y enviar». Si necesita ayuda, me avisa. Saludos cordiales.';
+  window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(m),'_blank'); }
+function vHacer(){
+  var h='<div class="card"><h2>Hacer y deshacer</h2><p class="muted">Busque la escuela por código o nombre. Todo lo que haga aquí queda anotado con su nombre y se puede deshacer.</p>'+
+    '<div class="fila"><input id="hq" value="'+esc(HQ)+'" placeholder="Ej.: MIC-001 o Camilo Prada" onkeydown="if(event.key===\'Enter\'){HQ=this.value;buscarHX()}"><button onclick="HQ=$(\'hq\').value;buscarHX()">Buscar</button></div></div>';
+  if (!HX) return h;
+  if (HX.lista) return h+'<div class="card">'+(HX.lista.length?HX.lista.map(function(e){return '<div><button class="sec" onclick="HQ=\''+escJ(e[0])+'\';buscarHX()">'+esc(e[0])+'</button> '+esc(e[2])+' <span class="muted">'+esc(e[1])+'</span></div>';}).join(''):'No encontré ninguna escuela.')+'</div>';
+  var E=HX.escuela;
+  h+='<div class="card"><b>'+esc(E.nombre)+'</b> <span class="muted">'+esc(E.codigo)+' · '+esc(E.municipio)+(E.director?' · '+esc(E.director):'')+'</span> <button class="sec" onclick="entrarEsc(\''+escJ(E.codigo)+'\')">Entrar como la escuela (fotos y todo lo del director)</button></div>';
+  h+='<div class="card"><h3>Grupos</h3>'+HX.lotes.map(function(l){ var b='';
+    if (l.estado==='ABIERTO') b+='<button class="ok" onclick="accionY(\'terminarPorEscuela\',\''+escJ(l.lote)+'\',\'¿Terminar '+escJ(l.lote)+' por la escuela?\')">Terminar por la escuela</button>';
+    if (['TERMINADO','PDF GENERADO','IMPRESO'].indexOf(l.estado)>=0 && l.tipo!=='CORRECCION') b+='<button class="sec" onclick="accionY(\'reabrirLote\',\''+escJ(l.lote)+'\',\'¿Reabrir '+escJ(l.lote)+'? El director podrá corregir otra vez.\')">Reabrir</button>';
+    if (l.estado==='IMPRESO') b+='<button class="sec" onclick="accionY(\'desmarcarImpreso\',\''+escJ(l.lote)+'\',\'¿Quitar la marca de impreso a '+escJ(l.lote)+'?\')">Desmarcar impreso</button>';
+    else if (['TERMINADO','PDF GENERADO'].indexOf(l.estado)>=0) b+='<button class="sec" onclick="accionY(\'marcarImpresoY\',\''+escJ(l.lote)+'\',\'¿Marcar '+escJ(l.lote)+' como impreso?\')">Marcar impreso</button>';
+    return '<div style="margin:6px 0"><b>'+esc(l.lote)+'</b> · '+esc(l.estado)+' · '+esc(l.cargados)+' de '+esc(l.cupos)+' <span class="muted">'+esc(l.pago)+'</span><div class="fila">'+b+'</div></div>'; }).join('')+'</div>';
+  h+='<div class="card"><h3>Personas ('+HX.personas.length+')</h3>'+HX.personas.map(function(p,i){ var q=p.estado==='ANULADO';
+    return '<div style="margin:6px 0;'+(q?'opacity:.5':'')+'"><b>'+esc(p.nom+' '+p.ape)+'</b> · '+esc(p.ced)+' · '+esc(p.tipo)+' · '+esc(p.cargo)+' · '+esc(p.lote)+' · <b>'+esc(p.estado)+'</b>'+(p.problema?'<div class="muted">'+esc(p.problema)+'</div>':'')+
+      (q?'':'<div class="fila"><button class="sec" onclick="corregirY('+i+')">Corregir datos</button><button class="sec" onclick="moverY('+i+')">Pasar a otra escuela</button><button class="sec" onclick="quitarY('+i+')">Quitar</button></div>')+'</div>'; }).join('')+'</div>';
+  h+='<div class="card"><h3>Últimos cambios en esta escuela</h3>'+(HX.cambios.length?HX.cambios.map(function(c){ return '<div style="margin:6px 0">'+esc(c.fecha)+' · <b>'+esc(c.quien)+'</b> · '+esc(c.accion)+' · '+esc(c.que)+' '+(c.deshecho?'<span class="muted">('+esc(c.deshecho)+')</span>':'<button class="sec" onclick="accionY(\'deshacerPanel\','+c.fila+',\'¿Deshacer «'+escJ(c.accion)+'»?\')">Deshacer</button>')+'</div>'; }).join(''):'<p class="muted">Ninguno todavía.</p>')+'</div>';
+  return h;
+}
+async function buscarHX(){ if(!HQ||HQ.trim().length<3){ fallo('Escriba al menos 3 letras o el código.'); return; } cargando('Buscando…'); try{ HX = await srv('escuelaAdmin', K, HQ.trim()); cerrarVelo(); TAB='hacer'; pintar(); }catch(e){ fallo(e); } }
+async function accionY(fn, arg, pregunta){ if (!confirm(pregunta)) return; cargando('Guardando…'); try{ await srv(fn, K, arg); TR=null; cerrarVelo(); if (HX&&HX.escuela) await buscarHX(); else pintar(); }catch(e){ fallo(e); } }
+async function entrarEsc(cod){ cargando('Abriendo la página de la escuela…'); try{ var r = await srv('entrarComoEscuela', K, cod); cerrarVelo(); window.open(r.url,'_blank'); }catch(e){ fallo(e); } }
+function corregirY(i){ var p=HX.personas[i];
+  velo('<h2>Corregir datos</h2><label>Cédula</label><input id="yc" value="'+esc(p.ced)+'"><label>Nombres</label><input id="yn" value="'+esc(p.nom)+'"><label>Apellidos</label><input id="ya" value="'+esc(p.ape)+'">'+
+    '<label>Tipo de personal</label><input id="yt" value="'+esc(p.tipo)+'"><label>Cargo</label><input id="yg" value="'+esc(p.cargo)+'"><label>Género (M o F)</label><input id="yx" value="'+esc(p.gen)+'">'+
+    (p.estado==='CORREGIR'?'<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="yl" style="width:auto"> Ya quedó bien (sale de CORREGIR)</label>':'')+
+    (p.estado==='IMPRESO'?'<div class="aviso">Este carnet ya está IMPRESO: si cambia los datos, hay que reimprimirlo (reabra el grupo).</div>':'')+'<p class="muted">La foto se cambia con «Entrar como la escuela».</p><div class="fila"><button class="ok" onclick="guardarY('+i+')">Guardar</button><button class="sec" onclick="cerrarVelo()">Cancelar</button></div>'); }
+async function guardarY(i){ var p=HX.personas[i], d={cedula:$('yc').value,nombres:$('yn').value,apellidos:$('ya').value,tipo:$('yt').value,cargo:$('yg').value,genero:$('yx').value,listo:!!($('yl')&&$('yl').checked)};
+  cargando('Guardando…'); try{ await srv('corregirPersonaPanel', K, p.fila, d, p.ced); TR=null; await buscarHX(); }catch(e){ fallo(e); } }
+async function quitarY(i){ var p=HX.personas[i], m=prompt('¿Por qué se quita a '+p.nom+' '+p.ape+'? (se puede deshacer)'); if (m===null) return;
+  cargando('Guardando…'); try{ await srv('quitarPersonaPanel', K, p.fila, m, p.ced); TR=null; await buscarHX(); }catch(e){ fallo(e); } }
+async function moverY(i){ var p=HX.personas[i], c=prompt('¿A qué escuela pasa '+p.nom+' '+p.ape+'? Escriba el CÓDIGO (ej.: MIC-025).'); if (!c) return;
+  cargando('Guardando…'); try{ var r = await srv('moverPersonaPanel', K, p.fila, c.trim(), p.ced); TR=null; await buscarHX(); alert('Quedó en el grupo '+r.lote+'.'); }catch(e){ fallo(e); } }
 </script>
 </body></html>
