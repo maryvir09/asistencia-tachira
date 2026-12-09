@@ -282,7 +282,7 @@ function vLotes(){   // M 19-11: una tarjeta por ESCUELA (un solo PDF por escuel
     var total = G.reduce(function(a,l){return a+(Number(l.cargados)||0);},0);
     return '<div class="card"><div class="fila" style="justify-content:space-between"><h2>'+esc(cod)+(e?' · '+esc(e[3]||e[2]):'')+'</h2><span class="chip '+(term.length?'warn':'ok')+'">'+(term.length?'POR REVISAR':'PDF GENERADO')+'</span></div>'+
       '<div class="muted">'+esc(G[0].municipio)+' · '+G.length+' grupo'+(G.length>1?'s':'')+' · '+total+' carnet'+(total!==1?'s':'')+' (antes de quitar repetidos y correcciones)</div>'+
-      G.map(function(l){ return '<div class="muted" style="margin-top:4px">• '+(l.tipo==='CORRECCION'?'Corrección':'Grupo')+' de '+l.cargados+' · '+esc(l.estado)+' · '+esc(l.quien)+' · '+esc(l.cuando)+(l.revisado?' · PDF: '+esc(l.revisado):'')+'</div>'; }).join('')+
+      G.map(function(l){ return '<div class="muted" style="margin-top:4px">• '+(l.tipo==='CORRECCION'?'Corrección':'Grupo')+' de '+l.cargados+' · '+esc(l.estado)+' · '+esc(l.quien)+' · '+esc(l.cuando)+(l.revisado?' · PDF: '+esc(l.revisado):'')+'</div>'+(l.cobrar?'<div class="aviso" style="margin-top:4px">💰 '+esc(l.cobrar)+'</div>':''); }).join('')+   // Y.1
       (ret?'<div class="err" style="margin-top:6px"><b>RETENIDA:</b> el director está corrigiendo y aún no termina. El PDF sale cuando pulse «Terminar correcciones y enviar».</div>':'')+
       (imp?'<div class="aviso" style="margin-top:6px">Esta escuela ya tiene '+imp+' grupo(s) IMPRESO(s): el PDF lleva solo los nuevos y las correcciones.</div>':'')+
       (gen.length && term.length?'<div class="aviso" style="margin-top:6px">Entran también '+gen.length+' grupo(s) con PDF ya generado. Si alguno ya se imprimió, márquelo impreso antes de generar.</div>':'')+
@@ -587,7 +587,8 @@ function vHacer(){
     if (['TERMINADO','PDF GENERADO','IMPRESO'].indexOf(l.estado)>=0 && l.tipo!=='CORRECCION') b+='<button class="sec" onclick="accionY(\'reabrirLote\',\''+escJ(l.lote)+'\',\'¿Reabrir '+escJ(l.lote)+'? El director podrá corregir otra vez.\')">Reabrir</button>';
     if (l.estado==='IMPRESO') b+='<button class="sec" onclick="accionY(\'desmarcarImpreso\',\''+escJ(l.lote)+'\',\'¿Quitar la marca de impreso a '+escJ(l.lote)+'?\')">Desmarcar impreso</button>';
     else if (['TERMINADO','PDF GENERADO'].indexOf(l.estado)>=0) b+='<button class="sec" onclick="accionY(\'marcarImpresoY\',\''+escJ(l.lote)+'\',\'¿Marcar '+escJ(l.lote)+' como impreso?\')">Marcar impreso</button>';
-    return '<div style="margin:6px 0"><b>'+esc(l.lote)+'</b> · '+esc(l.estado)+' · '+esc(l.cargados)+' de '+esc(l.cupos)+' <span class="muted">'+esc(l.pago)+'</span><div class="fila">'+b+'</div></div>'; }).join('')+'</div>';
+    return '<div style="margin:6px 0"><b>'+esc(l.lote)+'</b> · '+esc(l.estado)+' · '+esc(l.cargados)+' de '+esc(l.cupos)+' <span class="muted">'+esc(l.pago)+'</span>'+(l.cobrar?'<div class="aviso">💰 '+esc(l.cobrar)+'</div>':'')+'<div class="fila">'+b+'</div></div>'; }).join('')+
+    (HX.lotes.some(function(l){return ['TERMINADO','PDF GENERADO'].indexOf(l.estado)>=0;})?'<div class="fila" style="margin-top:8px"><button class="ok" onclick="pdfDesdeY(\''+escJ(HX.escuela.codigo)+'\')">Generar PDF de la escuela</button></div>':'')+'</div>';   // Y.1: un solo botón por escuela
   h+='<div class="card"><h3>Personas ('+HX.personas.length+')</h3>'+HX.personas.map(function(p,i){ var q=p.estado==='ANULADO';
     return '<div style="margin:6px 0;'+(q?'opacity:.5':'')+'"><b>'+esc(p.nom+' '+p.ape)+'</b> · '+esc(p.ced)+' · '+esc(p.tipo)+' · '+esc(p.cargo)+' · '+esc(p.lote)+' · <b>'+esc(p.estado)+'</b>'+(p.problema?'<div class="muted">'+esc(p.problema)+'</div>':'')+
       (q?'':'<div class="fila"><button class="sec" onclick="corregirY('+i+')">Corregir datos</button><button class="sec" onclick="moverY('+i+')">Pasar a otra escuela</button><button class="sec" onclick="quitarY('+i+')">Quitar</button></div>')+'</div>'; }).join('')+'</div>';
@@ -595,7 +596,10 @@ function vHacer(){
   return h;
 }
 async function buscarHX(){ if(!HQ||HQ.trim().length<3){ fallo('Escriba al menos 3 letras o el código.'); return; } cargando('Buscando…'); try{ HX = await srv('escuelaAdmin', K, HQ.trim()); cerrarVelo(); TAB='hacer'; pintar(); }catch(e){ fallo(e); } }
-async function accionY(fn, arg, pregunta){ if (!confirm(pregunta)) return; cargando('Guardando…'); try{ await srv(fn, K, arg); TR=null; cerrarVelo(); if (HX&&HX.escuela) await buscarHX(); else pintar(); }catch(e){ fallo(e); } }
+async function accionY(fn, arg, pregunta){ if (!confirm(pregunta)) return; cargando('Guardando…'); try{ await srv(fn, K, arg); TR=null; try{ D = await srv('panel', K); }catch(x){} cerrarVelo(); if (HX&&HX.escuela) await buscarHX(); else pintar();   // Y.1: recargar el panel para que «Para revisar» muestre lo recién terminado
+  if (fn==='terminarPorEscuela') alert('Grupo terminado. Ahora pulse «Generar PDF» (aquí mismo) o vaya a «Para revisar».'); }catch(e){ fallo(e); } }
+var PDFY_OCUPADO=false;
+async function pdfDesdeY(cod){ if (PDFY_OCUPADO) return; PDFY_OCUPADO=true; cargando('Preparando los carnets…'); try{ try{ D = await srv('panel', K); }catch(e){} cerrarVelo(); await pdfEscuela(cod); } finally { PDFY_OCUPADO=false; } }   // Y.1: el mismo «Ver carnets y generar PDF» de «Para revisar»
 async function entrarEsc(cod){ cargando('Abriendo la página de la escuela…'); try{ var r = await srv('entrarComoEscuela', K, cod); cerrarVelo(); window.open(r.url,'_blank'); }catch(e){ fallo(e); } }
 function corregirY(i){ var p=HX.personas[i];
   velo('<h2>Corregir datos</h2><label>Cédula</label><input id="yc" value="'+esc(p.ced)+'"><label>Nombres</label><input id="yn" value="'+esc(p.nom)+'"><label>Apellidos</label><input id="ya" value="'+esc(p.ape)+'">'+
@@ -603,10 +607,10 @@ function corregirY(i){ var p=HX.personas[i];
     (p.estado==='CORREGIR'?'<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="yl" style="width:auto"> Ya quedó bien (sale de CORREGIR)</label>':'')+
     (p.estado==='IMPRESO'?'<div class="aviso">Este carnet ya está IMPRESO: si cambia los datos, hay que reimprimirlo (reabra el grupo).</div>':'')+'<p class="muted">La foto se cambia con «Entrar como la escuela».</p><div class="fila"><button class="ok" onclick="guardarY('+i+')">Guardar</button><button class="sec" onclick="cerrarVelo()">Cancelar</button></div>'); }
 async function guardarY(i){ var p=HX.personas[i], d={cedula:$('yc').value,nombres:$('yn').value,apellidos:$('ya').value,tipo:$('yt').value,cargo:$('yg').value,genero:$('yx').value,listo:!!($('yl')&&$('yl').checked)};
-  cargando('Guardando…'); try{ await srv('corregirPersonaPanel', K, p.fila, d, p.ced); TR=null; await buscarHX(); }catch(e){ fallo(e); } }
+  cargando('Guardando…'); try{ await srv('corregirPersonaPanel', K, p.fila, d, p.ced); TR=null; try{ D = await srv('panel', K); }catch(x){} await buscarHX(); }catch(e){ fallo(e); } }
 async function quitarY(i){ var p=HX.personas[i], m=prompt('¿Por qué se quita a '+p.nom+' '+p.ape+'? (se puede deshacer)'); if (m===null) return;
-  cargando('Guardando…'); try{ await srv('quitarPersonaPanel', K, p.fila, m, p.ced); TR=null; await buscarHX(); }catch(e){ fallo(e); } }
+  cargando('Guardando…'); try{ await srv('quitarPersonaPanel', K, p.fila, m, p.ced); TR=null; try{ D = await srv('panel', K); }catch(x){} await buscarHX(); }catch(e){ fallo(e); } }
 async function moverY(i){ var p=HX.personas[i], c=prompt('¿A qué escuela pasa '+p.nom+' '+p.ape+'? Escriba el CÓDIGO (ej.: MIC-025).'); if (!c) return;
-  cargando('Guardando…'); try{ var r = await srv('moverPersonaPanel', K, p.fila, c.trim(), p.ced); TR=null; await buscarHX(); alert('Quedó en el grupo '+r.lote+'.'); }catch(e){ fallo(e); } }
+  cargando('Guardando…'); try{ var r = await srv('moverPersonaPanel', K, p.fila, c.trim(), p.ced); TR=null; try{ D = await srv('panel', K); }catch(x){} await buscarHX(); alert('Quedó en el grupo '+r.lote+'.'); }catch(e){ fallo(e); } }
 </script>
 </body></html>
